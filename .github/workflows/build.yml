@@ -14,12 +14,47 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Prepare log dir
+        run: mkdir -p /tmp/cilogs
+
       - name: Show Xcode version
-        run: xcodebuild -version
+        run: |
+          xcodebuild -version 2>&1 | tee /tmp/cilogs/version.log
+          xcode-select -p 2>&1 | tee -a /tmp/cilogs/version.log
+          ls -la 2>&1 | tee -a /tmp/cilogs/version.log
+          ls -la PixDrain.xcodeproj 2>&1 | tee -a /tmp/cilogs/version.log
 
       - name: List project (diagnostics)
         run: |
-          xcodebuild -list -project PixDrain.xcodeproj 2>&1 | tee list.log
+          xcodebuild -list -project PixDrain.xcodeproj 2>&1 | tee /tmp/cilogs/list.log
+
+      - name: Bisect 1 - build extension target only
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project PixDrain.xcodeproj \
+            -target PixDrainAction \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DDext \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee /tmp/cilogs/ext.log
+          echo "ext exit: ${PIPESTATUS[0]}" | tee -a /tmp/cilogs/ext.log
+
+      - name: Bisect 2 - build app target only
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project PixDrain.xcodeproj \
+            -target PixDrain \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DDapp \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee /tmp/cilogs/app.log
+          echo "app exit: ${PIPESTATUS[0]}" | tee -a /tmp/cilogs/app.log
 
       - name: Build PixDrain (unsigned, generic iOS device)
         run: |
@@ -31,35 +66,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DD \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            | tee build.log
-
-      - name: Publish logs to step summary
-        if: always()
-        run: |
-          {
-            echo '## xcodebuild -list'
-            echo '```'
-            cat list.log 2>/dev/null || echo '(no list.log)'
-            echo '```'
-            echo '## build.log (last 200 lines)'
-            echo '```'
-            tail -200 build.log 2>/dev/null || echo '(no build.log)'
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Commit logs to ci-logs branch on failure
-        if: failure()
-        run: |
-          git config user.name "pixdrain-ci"
-          git config user.email "pixdrain-ci@localhost"
-          mkdir -p /tmp/cilogs
-          cp build.log list.log /tmp/cilogs/ 2>/dev/null || true
-          git switch --orphan ci-logs
-          cp /tmp/cilogs/build.log . 2>/dev/null || echo '(no build.log)' > build.log
-          cp /tmp/cilogs/list.log . 2>/dev/null || echo '(no list.log)' > list.log
-          git add build.log list.log
-          git commit -q -m "CI logs for ${{ github.sha }}"
-          git push -f origin ci-logs
+            2>&1 | tee /tmp/cilogs/build.log
+          echo "scheme exit: ${PIPESTATUS[0]}" | tee -a /tmp/cilogs/build.log
 
       - name: Collect .app and package unsigned .ipa
         run: |
@@ -73,7 +81,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: build.log
+          path: /tmp/cilogs/build.log
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
@@ -90,3 +98,14 @@ jobs:
           gh release create "${{ github.ref_name }}" artifacts/PixDrain-unsigned.ipa \
             --title "${{ github.ref_name }}" \
             --notes "Unsigned PixDrain iOS build. Install with SideStore; if asked about app extensions, choose \"Keep App Extensions (Use Main Profile)\". Then enable PixDrain in Safari's share sheet via \"Edit Actions...\"."
+
+      - name: Commit logs to ci-logs branch
+        if: always()
+        run: |
+          git config user.name "pixdrain-ci"
+          git config user.email "pixdrain-ci@localhost"
+          git switch --orphan ci-logs
+          cp /tmp/cilogs/*.log . 2>/dev/null || echo '(no logs)' > build.log
+          git add '*.log'
+          git commit -q -m "CI logs for ${{ github.sha }} (run ${{ github.run_number }})" || echo "nothing to commit"
+          git push -f origin ci-logs
