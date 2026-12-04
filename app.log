@@ -1,0 +1,2 @@
+2026-12-04 07:26:02.155 xcodebuild[1349:7657] Writing error result bundle to /var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/ResultBundle_2026-04-12_07-26-0002.xcresult
+xcodebuild: error: The flag -scheme, -testProductsPath, or -xctestrun is required when specifying -derivedDataPath.

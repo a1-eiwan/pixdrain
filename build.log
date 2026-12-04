@@ -1,0 +1,16 @@
+Command line invocation:
+    /Applications/Xcode_26.6.app/Contents/Developer/usr/bin/xcodebuild build -project PixDrain.xcodeproj -scheme PixDrain -configuration Release -destination generic/platform=iOS -derivedDataPath build/DD CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=
+
+Build settings from command line:
+    CODE_SIGN_IDENTITY = 
+    CODE_SIGNING_ALLOWED = NO
+    CODE_SIGNING_REQUIRED = NO
+
+2026-12-04 07:26:04.401 xcodebuild[1354:7702] Writing error result bundle to /var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/ResultBundle_2026-04-12_07-26-0004.xcresult
+xcodebuild: error: Unable to find a destination matching the provided destination specifier:
+		{ generic:1, platform:iOS }
+
+	Available destinations for the "PixDrain" scheme:
+		{ platform:macOS, arch:arm64, id:eb182c0769f353c201e4f93201090db7f317e8ff, name:My Mac }
+		{ platform:macOS, arch:x86_64, id:eb182c0769f353c201e4f93201090db7f317e8ff, name:My Mac }
+		{ platform:macOS, name:Any Mac }

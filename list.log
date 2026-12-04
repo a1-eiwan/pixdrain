@@ -1,0 +1,18 @@
+Command line invocation:
+    /Applications/Xcode_26.6.app/Contents/Developer/usr/bin/xcodebuild -list -project PixDrain.xcodeproj
+
+Information about project "PixDrain":
+    Targets:
+        PixDrain
+        PixDrainAction
+
+    Build Configurations:
+        Debug
+        Release
+
+    If no build configuration is specified and -scheme is not passed then "Release" is used.
+
+    Schemes:
+        PixDrain
+        PixDrainAction
+
