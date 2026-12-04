@@ -167,14 +167,23 @@ final class ActionViewController: UIViewController {
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
         let providers = items.flatMap { $0.attachments ?? [] }
         let receivedTypes = providers.flatMap { $0.registeredTypeIdentifiers }
-        guard let provider = providers.first(where: {
-            $0.hasItemConformingToTypeIdentifier("public.property-list")
-        }) else {
+        // The JS preprocessing result is registered as com.apple.property-list
+        // (the value of kUTTypePropertyList) on current iOS versions; the
+        // public.property-list spelling is kept as a fallback.
+        let candidateTypes = ["com.apple.property-list", "public.property-list"]
+        var match: (provider: NSItemProvider, type: String)?
+        for type in candidateTypes {
+            if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(type) }) {
+                match = (provider, type)
+                break
+            }
+        }
+        guard let match else {
             loadDebug = "plist添付なし（受信タイプ: \(receivedTypes.joined(separator: ", "))）"
             didFinishLoading()
             return
         }
-        provider.loadItem(forTypeIdentifier: "public.property-list", options: nil) { [weak self] item, error in
+        match.provider.loadItem(forTypeIdentifier: match.type, options: nil) { [weak self] item, error in
             let results = Self.parsePreprocessingResults(from: item)
             DispatchQueue.main.async {
                 self?.pageURL = URL(string: results.base)
