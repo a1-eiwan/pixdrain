@@ -212,14 +212,27 @@ final class ActionViewController: UIViewController {
         guard let dict else {
             return ("", "", [], "plistを辞書として読めなかった")
         }
-        guard let results = dict["NSExtensionJavaScriptPreprocessingResults"] as? NSDictionary else {
+        // On current iOS the wrapper key literally ends in "Key"
+        // (NSExtensionJavaScriptPreprocessingResultsKey); accept both
+        // spellings, then fall back to the wrapper's only dictionary value.
+        let results: NSDictionary?
+        if let r = dict["NSExtensionJavaScriptPreprocessingResultsKey"] as? NSDictionary {
+            results = r
+        } else if let r = dict["NSExtensionJavaScriptPreprocessingResults"] as? NSDictionary {
+            results = r
+        } else {
+            results = dict.allValues.compactMap { $0 as? NSDictionary }.first
+        }
+        guard let results else {
             let keys = dict.allKeys.map { "\($0)" }.joined(separator: ", ")
             return ("", "", [], "結果キーがない（キー: \(keys)）")
         }
         let base = results["base"] as? String ?? ""
         let title = results["title"] as? String ?? ""
         var parsed: [PageImage] = []
+        var rawCount = -1
         if let rawImages = results["images"] as? [[String: Any]] {
+            rawCount = rawImages.count
             parsed = rawImages.compactMap { entry in
                 guard let urlString = entry["url"] as? String,
                       let url = URL(string: urlString) else { return nil }
@@ -231,7 +244,8 @@ final class ActionViewController: UIViewController {
                 )
             }
         }
-        return (base, title, parsed, "")
+        let note = parsed.isEmpty ? "結果あり・画像0件（JS生データ: \(rawCount)件）" : ""
+        return (base, title, parsed, note)
     }
 
     private func didFinishLoading() {
