@@ -28,34 +28,6 @@ jobs:
         run: |
           xcodebuild -list -project PixDrain.xcodeproj 2>&1 | tee /tmp/cilogs/list.log
 
-      - name: Bisect 1 - build extension target only
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project PixDrain.xcodeproj \
-            -target PixDrainAction \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DDext \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            2>&1 | tee /tmp/cilogs/ext.log
-          echo "ext exit: ${PIPESTATUS[0]}" | tee -a /tmp/cilogs/ext.log
-
-      - name: Bisect 2 - build app target only
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          xcodebuild build \
-            -project PixDrain.xcodeproj \
-            -target PixDrain \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/DDapp \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            2>&1 | tee /tmp/cilogs/app.log
-          echo "app exit: ${PIPESTATUS[0]}" | tee -a /tmp/cilogs/app.log
-
       - name: Build PixDrain (unsigned, generic iOS device)
         run: |
           set -o pipefail
@@ -100,7 +72,7 @@ jobs:
             --notes "Unsigned PixDrain iOS build. Install with SideStore; if asked about app extensions, choose \"Keep App Extensions (Use Main Profile)\". Then enable PixDrain in Safari's share sheet via \"Edit Actions...\"."
 
       - name: Commit logs to ci-logs branch
-        if: always()
+        if: failure()
         run: |
           git config user.name "pixdrain-ci"
           git config user.email "pixdrain-ci@localhost"
