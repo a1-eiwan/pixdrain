@@ -1,17 +1,60 @@
+import Photos
 import SwiftUI
 
 /// The host app does not do the image collecting itself — that lives in the
-/// PixDrainAction action extension. This screen just explains how to turn the
-/// extension on in Safari's share sheet and how to use it.
+/// PixDrainAction action extension. This screen explains how to turn the
+/// extension on in Safari's share sheet, and hosts the Photos add-only
+/// authorization request: the prompt is not reliably presented from inside
+/// an action extension, so the grant is obtained here, in the app itself
+/// (the extension shares the app's Photos permission).
 struct ContentView: View {
+    @State private var photoStatus: PHAuthorizationStatus =
+        PHPhotoLibrary.authorizationStatus(for: .addOnly)
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                permission
                 steps
                 notes
             }
             .padding(20)
+        }
+        .onAppear {
+            photoStatus = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        }
+    }
+
+    private var permission: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("写真への保存許可")
+                .font(.headline)
+            Text("現在の状態: \(statusText)")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if photoStatus != .authorized && photoStatus != .limited {
+                Button("写真への追加を許可する") {
+                    Task {
+                        photoStatus = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                Text("拡張機能の中では許可ダイアログが出ないことがあるため、許可はこのアプリ本体で行います。許可すると拡張機能からも保存できるようになります。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var statusText: String {
+        switch photoStatus {
+        case .notDetermined: return "未決定（まだ許可していません）"
+        case .restricted: return "制限あり"
+        case .denied: return "拒否（設定 > プライバシーとセキュリティ > 写真 で変更できます）"
+        case .authorized: return "許可済み"
+        case .limited: return "制限付きで許可済み"
+        @unknown default: return "不明"
         }
     }
 
@@ -43,7 +86,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("メモ")
                 .font(.headline)
-            Text("・ 初回の保存時に「写真への追加」の許可ダイアログが出ます。許可しないと保存できません。")
+            Text("・ 保存には上の「写真への保存許可」が必要です。許可はこのアプリ本体で行います。")
             Text("・ 遅延読み込みのページでは、先に一番下までスクロールして画像を表示させてから呼び出すと拾い漏れが減ります。")
             Text("・ ページが参照していない画像（canvas描画など）や、ログインが必要な画像は取得できない場合があります。")
         }

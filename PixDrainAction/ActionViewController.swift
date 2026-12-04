@@ -341,7 +341,7 @@ final class ActionViewController: UIViewController {
                 refreshControls()
                 showAlert(
                     title: "保存できません",
-                    message: "写真への追加が許可されていません（許可状態: \(photoStatusName(before)) → \(photoStatusName(status))）。設定 > プライバシーとセキュリティ > 写真 で PixDrain を許可してください。",
+                    message: "写真への追加が許可されていません（許可状態: \(photoStatusName(before)) → \(photoStatusName(status))）。PixDrainアプリ本体を開いて「写真への追加を許可する」を押してください（拡張機能の中では許可ダイアログが出ない場合があります）。",
                     dismissExtensionOnOK: false
                 )
                 return
