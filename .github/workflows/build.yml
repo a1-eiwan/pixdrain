@@ -47,6 +47,20 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Commit logs to ci-logs branch on failure
+        if: failure()
+        run: |
+          git config user.name "pixdrain-ci"
+          git config user.email "pixdrain-ci@localhost"
+          mkdir -p /tmp/cilogs
+          cp build.log list.log /tmp/cilogs/ 2>/dev/null || true
+          git switch --orphan ci-logs
+          cp /tmp/cilogs/build.log . 2>/dev/null || echo '(no build.log)' > build.log
+          cp /tmp/cilogs/list.log . 2>/dev/null || echo '(no list.log)' > list.log
+          git add build.log list.log
+          git commit -q -m "CI logs for ${{ github.sha }}"
+          git push -f origin ci-logs
+
       - name: Collect .app and package unsigned .ipa
         run: |
           mkdir -p artifacts Payload
