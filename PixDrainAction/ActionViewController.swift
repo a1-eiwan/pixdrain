@@ -37,6 +37,7 @@ final class ActionViewController: UIViewController {
     private var filteredIndices: [Int] = []
     private var minSideThresholds = [0, 100, 300, 500]
     private var didLoad = false
+    private var loadDebug: String = ""
     private var isSaving = false
 
     private var thumbnails: [URL: UIImage] = [:]
@@ -165,18 +166,25 @@ final class ActionViewController: UIViewController {
     private func loadPreprocessingResults() {
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
         let providers = items.flatMap { $0.attachments ?? [] }
+        let receivedTypes = providers.flatMap { $0.registeredTypeIdentifiers }
         guard let provider = providers.first(where: {
             $0.hasItemConformingToTypeIdentifier("public.property-list")
         }) else {
+            loadDebug = "plist添付なし（受信タイプ: \(receivedTypes.joined(separator: ", "))）"
             didFinishLoading()
             return
         }
-        provider.loadItem(forTypeIdentifier: "public.property-list", options: nil) { [weak self] item, _ in
+        provider.loadItem(forTypeIdentifier: "public.property-list", options: nil) { [weak self] item, error in
             let results = Self.parsePreprocessingResults(from: item)
             DispatchQueue.main.async {
                 self?.pageURL = URL(string: results.base)
                 self?.pageTitle = results.title
                 self?.images = results.images
+                if let error {
+                    self?.loadDebug = "plist読み込みエラー: \(error.localizedDescription)"
+                } else {
+                    self?.loadDebug = results.note
+                }
                 self?.didFinishLoading()
             }
         }
@@ -184,7 +192,7 @@ final class ActionViewController: UIViewController {
 
     private static func parsePreprocessingResults(
         from item: NSSecureCoding?
-    ) -> (base: String, title: String, images: [PageImage]) {
+    ) -> (base: String, title: String, images: [PageImage], note: String) {
         var dict: NSDictionary?
         if let direct = item as? NSDictionary {
             dict = direct
@@ -192,8 +200,12 @@ final class ActionViewController: UIViewController {
                   let object = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) {
             dict = object as? NSDictionary
         }
-        guard let results = dict?["NSExtensionJavaScriptPreprocessingResults"] as? NSDictionary else {
-            return ("", "", [])
+        guard let dict else {
+            return ("", "", [], "plistを辞書として読めなかった")
+        }
+        guard let results = dict["NSExtensionJavaScriptPreprocessingResults"] as? NSDictionary else {
+            let keys = dict.allKeys.map { "\($0)" }.joined(separator: ", ")
+            return ("", "", [], "結果キーがない（キー: \(keys)）")
         }
         let base = results["base"] as? String ?? ""
         let title = results["title"] as? String ?? ""
@@ -210,13 +222,16 @@ final class ActionViewController: UIViewController {
                 )
             }
         }
-        return (base, title, parsed)
+        return (base, title, parsed, "")
     }
 
     private func didFinishLoading() {
         didLoad = true
         spinner.stopAnimating()
         titleLabel.text = pageTitle.isEmpty ? (pageURL?.host ?? "PixDrain") : pageTitle
+        if images.isEmpty, !loadDebug.isEmpty {
+            emptyLabel.text = "このページから画像が見つかりませんでした\n\n【診断】\(loadDebug)"
+        }
         emptyLabel.isHidden = !images.isEmpty
         applyFilter()
         refreshControls()
