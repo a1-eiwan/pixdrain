@@ -20,9 +20,15 @@ struct PageImage {
     }
 }
 
-private struct SaveOutcome: Sendable {
-    let url: String
-    let errorMessage: String?
+private func photoStatusName(_ status: PHAuthorizationStatus) -> String {
+    switch status {
+    case .notDetermined: return "未決定"
+    case .restricted: return "制限あり"
+    case .denied: return "拒否"
+    case .authorized: return "許可"
+    case .limited: return "制限付き許可"
+    @unknown default: return "不明(\(status.rawValue))"
+    }
 }
 
 /// The action extension's main screen: a grid of the images found on the
@@ -327,6 +333,7 @@ final class ActionViewController: UIViewController {
         refreshControls()
 
         Task {
+            let before = PHPhotoLibrary.authorizationStatus(for: .addOnly)
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else {
                 isSaving = false
@@ -334,34 +341,25 @@ final class ActionViewController: UIViewController {
                 refreshControls()
                 showAlert(
                     title: "保存できません",
-                    message: "写真への追加が許可されていません。設定 > プライバシーとセキュリティ > 写真 で PixDrain を許可してください。",
+                    message: "写真への追加が許可されていません（許可状態: \(photoStatusName(before)) → \(photoStatusName(status))）。設定 > プライバシーとセキュリティ > 写真 で PixDrain を許可してください。",
                     dismissExtensionOnOK: false
                 )
                 return
             }
 
+            // Sequential download + save: an action extension's memory
+            // budget is small, so images are processed one at a time.
             var savedCount = 0
             var failures: [(url: String, reason: String)] = []
-            await withTaskGroup(of: SaveOutcome.self) { group in
-                for image in selected {
-                    group.addTask { [pageURL] in
-                        do {
-                            let data = try await Self.downloadData(from: image.url, referer: pageURL)
-                            try await Self.saveDataToPhotos(data)
-                            return SaveOutcome(url: image.url.absoluteString, errorMessage: nil)
-                        } catch {
-                            return SaveOutcome(url: image.url.absoluteString, errorMessage: error.localizedDescription)
-                        }
-                    }
+            for image in selected {
+                do {
+                    let data = try await Self.downloadData(from: image.url, referer: pageURL)
+                    try await Self.saveDataToPhotos(data)
+                    savedCount += 1
+                } catch {
+                    failures.append((image.url.absoluteString, error.localizedDescription))
                 }
-                for await outcome in group {
-                    if let message = outcome.errorMessage {
-                        failures.append((outcome.url, message))
-                    } else {
-                        savedCount += 1
-                    }
-                    progressView.progress = Float(savedCount + failures.count) / Float(selected.count)
-                }
+                progressView.progress = Float(savedCount + failures.count) / Float(selected.count)
             }
 
             isSaving = false
@@ -396,22 +394,44 @@ final class ActionViewController: UIViewController {
             forHTTPHeaderField: "User-Agent"
         )
         let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw NSError(
-                domain: "PixDrain",
-                code: http.statusCode,
-                userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
-            )
+        if let http = response as? HTTPURLResponse {
+            if !(200..<300).contains(http.statusCode) {
+                throw NSError(
+                    domain: "PixDrain",
+                    code: http.statusCode,
+                    userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode)"]
+                )
+            }
+            let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+            if contentType.hasPrefix("text/html") {
+                throw NSError(
+                    domain: "PixDrain",
+                    code: -2,
+                    userInfo: [NSLocalizedDescriptionKey: "画像ではなくHTMLが返ってきました（アクセス制限の可能性）"]
+                )
+            }
         }
         return data
     }
 
     /// Saves the raw bytes as a photo asset so animated GIFs and modern
-    /// formats (WebP/AVIF) keep their original encoding.
+    /// formats (WebP/AVIF) keep their original encoding. If Photos rejects
+    /// the raw data (some WebP files, for example), falls back to saving a
+    /// PNG re-encode of the decoded image.
     private static func saveDataToPhotos(_ data: Data) async throws {
-        try await PHPhotoLibrary.shared().performChanges {
-            let request = PHAssetCreationRequest.forAsset()
-            request.addResource(with: .photo, data: data, options: nil)
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, data: data, options: nil)
+            }
+        } catch {
+            guard let image = UIImage(data: data), let png = image.pngData() else {
+                throw error
+            }
+            try await PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, data: png, options: nil)
+            }
         }
     }
 
